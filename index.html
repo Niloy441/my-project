@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dualite Alpha - Utility Apps</title>
+
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
+
+    <!-- Tailwind CSS Play CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Babel Standalone for JSX & TypeScript -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- React and ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- React Router DOM -->
+    <script src="https://unpkg.com/react-router-dom@6/umd/react-router-dom.development.js"></script>
+
+    <style>
+        /* Basic styles for dark mode and transitions */
+        .dark {
+            background-color: #1a202c;
+            color: #e2e8f0;
+        }
+        body {
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="react,typescript">
+        // De-structure from window objects to make it feel more like a module
+        const { useState, useEffect, useMemo, useCallback, createContext, useContext } = React;
+        const { HashRouter, Routes, Route, Link, Outlet, useLocation } = ReactRouterDOM;
+
+        // ===== DATA & TYPES =====
+        const tools = [
+            { id: 'calculator', name: 'Calculator', path: '/calculator', description: 'Perform basic calculations.' },
+            { id: 'unit-converter', name: 'Unit Converter', path: '/unit-converter', description: 'Convert various units of measurement.' },
+            { id: 'stopwatch-timer', name: 'Stopwatch & Timer', path: '/stopwatch-timer', description: 'Measure time and set countdowns.' },
+            { id: 'notes', name: 'Notes', path: '/notes', description: 'Create and save local notes.' },
+            { id: 'todo-list', name: 'To-Do List', path: '/todo-list', description: 'Manage your tasks.' },
+            { id: 'bmi-calculator', name: 'BMI Calculator', path: '/bmi-calculator', description: 'Calculate your Body Mass Index.' },
+            { id: 'color-picker', name: 'Color Picker', path: '/color-picker', description: 'Pick colors and create palettes.' },
+            { id: 'age-calculator', name: 'Age Calculator', path: '/age-calculator', description: 'Calculate age from date of birth.' },
+        ];
+
+        // ===== HOOKS & CONTEXTS =====
+        const useLocalStorage = (key, initialValue) => {
+            const [storedValue, setStoredValue] = useState(() => {
+                try {
+                    const item = window.localStorage.getItem(key);
+                    return item ? JSON.parse(item) : initialValue;
+                } catch (error) { console.error(error); return initialValue; }
+            });
+            const setValue = (value) => {
+                try {
+                    const valueToStore = value instanceof Function ? value(storedValue) : value;
+                    setStoredValue(valueToStore);
+                    window.localStorage.setItem(key, JSON.stringify(valueToStore));
+                } catch (error) { console.error(error); }
+            };
+            return [storedValue, setValue];
+        };
+
+        const ThemeContext = createContext();
+        const ThemeProvider = ({ children }) => {
+            const [theme, setTheme] = useLocalStorage('theme', 'light');
+            useEffect(() => {
+                const root = window.document.documentElement;
+                root.classList.remove(theme === 'dark' ? 'light' : 'dark');
+                root.classList.add(theme);
+            }, [theme]);
+            const toggleTheme = () => setTheme(prevTheme => (prevTheme === 'light' ? 'dark' : 'light'));
+            return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
+        };
+
+        const SearchContext = createContext();
+        const SearchProvider = ({ children }) => {
+            const [searchQuery, setSearchQuery] = useState('');
+            return <SearchContext.Provider value={{ searchQuery, setSearchQuery }}>{children}</SearchContext.Provider>;
+        };
+
+        // ===== REUSABLE COMPONENTS =====
+        const PageWrapper = ({ title, children }) => ( <div className="container mx-auto p-4 md:p-8"><h1 className="text-3xl font-bold text-gray-800 dark:text-white mb-6">{title}</h1>{children}</div> );
+        const Card = ({ children, className = '' }) => ( <div className={`bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 ${className}`}>{children}</div> );
+        const Button = ({ children, onClick, className = '', variant = 'primary', disabled = false }) => {
+            const baseStyles = 'px-4 py-2 rounded-md font-semibold transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-gray-800';
+            const variantStyles = { primary: 'bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500', secondary: 'bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 focus:ring-gray-500', danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500' };
+            const disabledStyles = 'opacity-50 cursor-not-allowed';
+            return <button onClick={onClick} disabled={disabled} className={`${baseStyles} ${variantStyles[variant]} ${disabled ? disabledStyles : ''} ${className}`}>{children}</button>;
+        };
+        const Input = ({ type = 'text', value, onChange, placeholder, className = '' }) => ( <input type={type} value={value} onChange={onChange} placeholder={placeholder} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`} /> );
+        const Select = ({ value, onChange, children, className = '' }) => ( <select value={value} onChange={onChange} className={`w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${className}`}>{children}</select> );
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return ( <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4" onClick={onClose}><div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}><div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-700"><h2 className="text-xl font-semibold">{title}</h2><Button onClick={onClose} variant="secondary" className="!p-2 h-8 w-8 flex items-center justify-center">&times;</Button></div><div className="p-4">{children}</div></div></div> );
+        };
+
+        // ===== ALL PAGE COMPONENTS =====
+        // ... (All 8 tool components from before are here, unchanged)
+        const Calculator = () => {
+            const [display, setDisplay] = useState('0');
+            const [operand, setOperand] = useState(null);
+            const [operator, setOperator] = useState(null);
+            const [waitingForOperand, setWaitingForOperand] = useState(true);
+
+            const inputDigit = (digit) => {
+                if (waitingForOperand) {
+                    setDisplay(String(digit));
+                    setWaitingForOperand(false);
+                } else {
+                    setDisplay(display === '0' ? String(digit) : display + digit);
+                }
+            };
+
+            const inputDecimal = () => {
+                if (waitingForOperand) {
+                    setDisplay('0.');
+                    setWaitingForOperand(false);
+                    return;
+                }
+                if (!display.includes('.')) {
+                    setDisplay(display + '.');
+                }
+            };
+
+            const clearDisplay = () => {
+                setDisplay('0');
+                setOperand(null);
+                setOperator(null);
+                setWaitingForOperand(true);
+            };
+
+            const performOperation = (nextOperator) => {
+                const inputValue = parseFloat(display);
+
+                if (operand == null) {
+                    setOperand(inputValue);
+                } else if (operator) {
+                    const result = calculate(operand, inputValue, operator);
+                    setOperand(result);
+                    setDisplay(String(result));
+                }
+
+                setWaitingForOperand(true);
+                setOperator(nextOperator);
+            };
+
+            const calculate = (left, right, op) => {
+                switch (op) {
+                    case '+': return left + right;
+                    case '-': return left - right;
+                    case '*': return left * right;
+                    case '/': return left / right;
+                    default: return right;
+                }
+            };
+
+            const handleEquals = () => {
+                const inputValue = parseFloat(display);
+                if (operator && operand !== null) {
+                    const result = calculate(operand, inputValue, operator);
+                    setDisplay(String(result));
+                    setOperand(result); // Allow for continuous calculation
+                    setOperator(null);
+                    setWaitingForOperand(true);
+                }
+            };
+
+            const buttonClasses = "text-2xl rounded-lg shadow-md transition-colors";
+            const numBtnClasses = "bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600";
+            const opBtnClasses = "bg-blue-500 text-white hover:bg-blue-600";
+
+            return (
+                <PageWrapper title="Calculator">
+                    <Card className="max-w-xs mx-auto">
+                        <div className="bg-gray-100 dark:bg-gray-900 text-right p-4 rounded-lg mb-4">
+                            <p className="text-4xl font-light break-all">{display}</p>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                            <Button onClick={clearDisplay} className={`${buttonClasses} ${opBtnClasses} col-span-2`}>C</Button>
+                            <Button onClick={() => setDisplay(display.slice(0, -1) || '0')} className={`${buttonClasses} ${opBtnClasses}`}>DEL</Button>
+                            <Button onClick={() => performOperation('/')} className={`${buttonClasses} ${opBtnClasses}`}>&divide;</Button>
+
+                            <Button onClick={() => inputDigit(7)} className={`${buttonClasses} ${numBtnClasses}`}>7</Button>
+                            <Button onClick={() => inputDigit(8)} className={`${buttonClasses} ${numBtnClasses}`}>8</Button>
+                            <Button onClick={() => inputDigit(9)} className={`${buttonClasses} ${numBtnClasses}`}>9</Button>
+                            <Button onClick={() => performOperation('*')} className={`${buttonClasses} ${opBtnClasses}`}>&times;</Button>
+
+                            <Button onClick={() => inputDigit(4)} className={`${buttonClasses} ${numBtnClasses}`}>4</Button>
+                            <Button onClick={() => inputDigit(5)} className={`${buttonClasses} ${numBtnClasses}`}>5</Button>
+                            <Button onClick={() => inputDigit(6)} className={`${buttonClasses} ${numBtnClasses}`}>6</Button>
+                            <Button onClick={() => performOperation('-')} className={`${buttonClasses} ${opBtnClasses}`}>-</Button>
+
+                            <Button onClick={() => inputDigit(1)} className={`${buttonClasses} ${numBtnClasses}`}>1</Button>
+                            <Button onClick={() => inputDigit(2)} className={`${buttonClasses} ${numBtnClasses}`}>2</Button>
+                            <Button onClick={() => inputDigit(3)} className={`${buttonClasses} ${numBtnClasses}`}>3</Button>
+                            <Button onClick={() => performOperation('+')} className={`${buttonClasses} ${opBtnClasses}`}>+</Button>
+
+                            <Button onClick={() => inputDigit(0)} className={`${buttonClasses} ${numBtnClasses} col-span-2`}>0</Button>
+                            <Button onClick={inputDecimal} className={`${buttonClasses} ${numBtnClasses}`}>.</Button>
+                            <Button onClick={handleEquals} className={`${buttonClasses} ${opBtnClasses}`}>=</Button>
+                        </div>
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const UnitConverter = () => {
+            const conversionData = {
+                Length: {
+                    baseUnit: 'meter',
+                    units: {
+                        meter: 1,
+                        kilometer: 1000,
+                        centimeter: 0.01,
+                        millimeter: 0.001,
+                        mile: 1609.34,
+                        yard: 0.9144,
+                        foot: 0.3048,
+                        inch: 0.0254,
+                    }
+                },
+                Weight: {
+                    baseUnit: 'kilogram',
+                    units: {
+                        kilogram: 1,
+                        gram: 0.001,
+                        milligram: 1e-6,
+                        pound: 0.453592,
+                        ounce: 0.0283495,
+                    }
+                },
+                Temperature: {
+                    baseUnit: 'celsius',
+                    units: {
+                        celsius: 'celsius',
+                        fahrenheit: 'fahrenheit',
+                        kelvin: 'kelvin',
+                    }
+                }
+            };
+
+            const [category, setCategory] = useState(Object.keys(conversionData)[0]);
+            const [fromUnit, setFromUnit] = useState(conversionData[category].baseUnit);
+            const [toUnit, setToUnit] = useState(Object.keys(conversionData[category].units)[1]);
+            const [inputValue, setInputValue] = useState('1');
+            const [outputValue, setOutputValue] = useState('');
+
+            useEffect(() => {
+                const currentCategory = conversionData[category];
+                const availableUnits = Object.keys(currentCategory.units);
+                if (!availableUnits.includes(fromUnit)) {
+                    setFromUnit(currentCategory.baseUnit);
+                }
+                if (!availableUnits.includes(toUnit)) {
+                    setToUnit(availableUnits[1] || availableUnits[0]);
+                }
+            }, [category]);
+
+            useEffect(() => {
+                if(inputValue === '') {
+                    setOutputValue('');
+                    return;
+                }
+
+                const inputNum = parseFloat(inputValue);
+                if (isNaN(inputNum)) return;
+
+                const currentCategory = conversionData[category];
+                let baseValue;
+
+                // Convert from input unit to base unit
+                if (category === 'Temperature') {
+                    if (fromUnit === 'celsius') baseValue = inputNum;
+                    else if (fromUnit === 'fahrenheit') baseValue = (inputNum - 32) * 5 / 9;
+                    else if (fromUnit === 'kelvin') baseValue = inputNum - 273.15;
+                } else {
+                    baseValue = inputNum * currentCategory.units[fromUnit];
+                }
+
+                // Convert from base unit to output unit
+                let finalValue;
+                if (category === 'Temperature') {
+                    if (toUnit === 'celsius') finalValue = baseValue;
+                    else if (toUnit === 'fahrenheit') finalValue = (baseValue * 9 / 5) + 32;
+                    else if (toUnit === 'kelvin') finalValue = baseValue + 273.15;
+                } else {
+                    finalValue = baseValue / currentCategory.units[toUnit];
+                }
+
+                setOutputValue(finalValue.toFixed(6).replace(/\.?0+$/, ''));
+
+            }, [inputValue, fromUnit, toUnit, category]);
+
+            const handleFromUnitChange = (e) => {
+                const newFromUnit = e.target.value;
+                if (newFromUnit === toUnit) {
+                    setToUnit(fromUnit);
+                }
+                setFromUnit(newFromUnit);
+            };
+
+            const handleToUnitChange = (e) => {
+                const newToUnit = e.target.value;
+                if (newToUnit === fromUnit) {
+                    setFromUnit(toUnit);
+                }
+                setToUnit(newToUnit);
+            };
+
+            const availableUnits = Object.keys(conversionData[category].units);
+
+            return (
+                <PageWrapper title="Unit Converter">
+                    <Card className="max-w-2xl mx-auto">
+                        <div className="mb-4">
+                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
+                            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+                                {Object.keys(conversionData).map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                            </Select>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From</label>
+                                <div className="flex">
+                                    <Input type="number" value={inputValue} onChange={(e) => setInputValue(e.target.value)} className="rounded-r-none"/>
+                                    <Select value={fromUnit} onChange={handleFromUnitChange} className="rounded-l-none w-32">
+                                        {availableUnits.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                                    </Select>
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To</label>
+                                 <div className="flex">
+                                    <Input type="number" value={outputValue} readOnly placeholder="Result" className="rounded-r-none bg-gray-100 dark:bg-gray-800" />
+                                    <Select value={toUnit} onChange={handleToUnitChange} className="rounded-l-none w-32">
+                                        {availableUnits.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                                    </Select>
+                                </div>
+                            </div>
+                        </div>
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const StopwatchTimer = () => {
+            const [activeTab, setActiveTab] = useState('stopwatch');
+
+            const tabButtonClasses = (tabName) =>
+                `px-4 py-2 w-full transition-colors ${activeTab === tabName ? 'bg-blue-600 text-white' : 'bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600'}`;
+
+            const formatTime = (timeInMs) => {
+                const totalSeconds = Math.floor(timeInMs / 1000);
+                const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+                const seconds = (totalSeconds % 60).toString().padStart(2, '0');
+                const milliseconds = (timeInMs % 1000).toString().padStart(3, '0').slice(0, 2);
+                return `${minutes}:${seconds}.${milliseconds}`;
+            };
+
+            const Stopwatch = () => {
+                const [time, setTime] = useState(0);
+                const [isRunning, setIsRunning] = useState(false);
+                const [laps, setLaps] = useState([]);
+                const intervalRef = React.useRef(null);
+
+                useEffect(() => {
+                    if (isRunning) {
+                        const startTime = Date.now() - time;
+                        intervalRef.current = setInterval(() => {
+                            setTime(Date.now() - startTime);
+                        }, 10);
+                    } else {
+                        clearInterval(intervalRef.current);
+                    }
+                    return () => clearInterval(intervalRef.current);
+                }, [isRunning]);
+
+                const handleLap = () => setLaps([formatTime(time), ...laps]);
+                const handleReset = () => { setTime(0); setLaps([]); setIsRunning(false); };
+
+                return (
+                    <div>
+                        <p className="text-6xl font-mono text-center my-8">{formatTime(time)}</p>
+                        <div className="flex justify-center space-x-4">
+                            {!isRunning ? (
+                                <Button onClick={() => setIsRunning(true)} className="w-24">Start</Button>
+                            ) : (
+                                <Button onClick={() => setIsRunning(false)} variant="danger" className="w-24">Stop</Button>
+                            )}
+                            <Button onClick={handleLap} disabled={!isRunning} className="w-24">Lap</Button>
+                            <Button onClick={handleReset} variant="secondary" className="w-24">Reset</Button>
+                        </div>
+                        {laps.length > 0 && (
+                            <ul className="mt-6 space-y-2 max-h-48 overflow-y-auto">
+                                {laps.map((lap, index) => (
+                                    <li key={index} className="flex justify-between items-center bg-gray-100 dark:bg-gray-700 p-2 rounded-md">
+                                        <span>Lap {laps.length - index}</span>
+                                        <span>{lap}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                );
+            };
+
+            const Timer = () => {
+                const [initialTime, setInitialTime] = useState({ h: 0, m: 5, s: 0 });
+                const [time, setTime] = useState(300000); // 5 minutes in ms
+                const [isRunning, setIsRunning] = useState(false);
+                const intervalRef = React.useRef(null);
+
+                const totalMs = initialTime.h * 3600000 + initialTime.m * 60000 + initialTime.s * 1000;
+
+                useEffect(() => {
+                    if (isRunning) {
+                        const endTime = Date.now() + time;
+                        intervalRef.current = setInterval(() => {
+                            const newTime = endTime - Date.now();
+                            if (newTime <= 0) {
+                                setTime(0);
+                                setIsRunning(false);
+                                clearInterval(intervalRef.current);
+                            } else {
+                                setTime(newTime);
+                            }
+                        }, 10);
+                    } else {
+                        clearInterval(intervalRef.current);
+                    }
+                    return () => clearInterval(intervalRef.current);
+                }, [isRunning]);
+
+                const handleStart = () => {
+                    if (time > 0) setIsRunning(true);
+                };
+
+                const handleReset = () => {
+                    setIsRunning(false);
+                    setTime(totalMs);
+                };
+
+                const handleInputChange = (unit, value) => {
+                    const newTime = { ...initialTime, [unit]: parseInt(value, 10) || 0 };
+                    setInitialTime(newTime);
+                    const newTotalMs = newTime.h * 3600000 + newTime.m * 60000 + newTime.s * 1000;
+                    if (!isRunning) {
+                        setTime(newTotalMs);
+                    }
+                };
+
+                return (
+                    <div>
+                        {!isRunning && time === totalMs ? (
+                             <div className="flex justify-center space-x-2 my-8">
+                                <Input type="number" value={initialTime.h} onChange={e => handleInputChange('h', e.target.value)} className="w-20 text-center" />
+                                <span className="text-2xl pt-1">:</span>
+                                <Input type="number" value={initialTime.m} onChange={e => handleInputChange('m', e.target.value)} className="w-20 text-center" />
+                                <span className="text-2xl pt-1">:</span>
+                                <Input type="number" value={initialTime.s} onChange={e => handleInputChange('s', e.target.value)} className="w-20 text-center" />
+                            </div>
+                        ) : (
+                            <p className={`text-6xl font-mono text-center my-8 ${time === 0 ? 'text-red-500 animate-pulse' : ''}`}>
+                                {formatTime(time)}
+                            </p>
+                        )}
+                        <div className="flex justify-center space-x-4">
+                            {!isRunning ? (
+                                <Button onClick={handleStart} disabled={time === 0} className="w-24">Start</Button>
+                            ) : (
+                                <Button onClick={() => setIsRunning(false)} variant="danger" className="w-24">Stop</Button>
+                            )}
+                            <Button onClick={handleReset} variant="secondary" className="w-24">Reset</Button>
+                        </div>
+                    </div>
+                );
+            };
+
+            return (
+                <PageWrapper title="Stopwatch & Timer">
+                    <Card className="max-w-md mx-auto">
+                        <div className="flex rounded-md overflow-hidden mb-4">
+                            <button onClick={() => setActiveTab('stopwatch')} className={`${tabButtonClasses('stopwatch')} rounded-l-md`}>Stopwatch</button>
+                            <button onClick={() => setActiveTab('timer')} className={`${tabButtonClasses('timer')} rounded-r-md`}>Timer</button>
+                        </div>
+                        {activeTab === 'stopwatch' ? <Stopwatch /> : <Timer />}
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const Notes = () => {
+            const [notes, setNotes] = useLocalStorage('notes', []);
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [currentNote, setCurrentNote] = useState(null); // Note being edited or new note
+
+            const openModalForNew = () => {
+                setCurrentNote({ id: null, title: '', content: '' });
+                setIsModalOpen(true);
+            };
+
+            const openModalForEdit = (note) => {
+                setCurrentNote(note);
+                setIsModalOpen(true);
+            };
+
+            const closeModal = () => {
+                setIsModalOpen(false);
+                setCurrentNote(null);
+            };
+
+            const handleSaveNote = () => {
+                if (currentNote.id) { // Existing note
+                    setNotes(notes.map(n => n.id === currentNote.id ? currentNote : n));
+                } else { // New note
+                    setNotes([...notes, { ...currentNote, id: Date.now() }]);
+                }
+                closeModal();
+            };
+
+            const handleDeleteNote = (id) => {
+                setNotes(notes.filter(n => n.id !== id));
+                closeModal();
+            };
+
+            const NoteForm = ({ note, setNote, onSave, onDelete }) => (
+                <div className="space-y-4">
+                    <Input
+                        placeholder="Title"
+                        value={note.title}
+                        onChange={(e) => setNote({ ...note, title: e.target.value })}
+                    />
+                    <textarea
+                        placeholder="Content"
+                        value={note.content}
+                        onChange={(e) => setNote({ ...note, content: e.target.value })}
+                        rows="6"
+                        className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    ></textarea>
+                    <div className="flex justify-between">
+                        <Button onClick={onSave}>Save</Button>
+                        {note.id && <Button onClick={() => onDelete(note.id)} variant="danger">Delete</Button>}
+                    </div>
+                </div>
+            );
+
+            return (
+                <PageWrapper title="Notes">
+                    <div className="mb-6 text-right">
+                        <Button onClick={openModalForNew}>+ New Note</Button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                        {notes.map(note => (
+                            <Card key={note.id} className="cursor-pointer hover:shadow-lg transition-shadow" onClick={() => openModalForEdit(note)}>
+                                <h3 className="text-lg font-semibold truncate mb-2">{note.title || 'Untitled'}</h3>
+                                <p className="text-gray-600 dark:text-gray-400 text-sm break-words line-clamp-3">
+                                    {note.content || 'No content'}
+                                </p>
+                            </Card>
+                        ))}
+                    </div>
+                    {notes.length === 0 && (
+                        <div className="text-center py-10">
+                            <p className="text-gray-500">No notes yet. Click 'New Note' to create one!</p>
+                        </div>
+                    )}
+                    <Modal isOpen={isModalOpen} onClose={closeModal} title={currentNote?.id ? 'Edit Note' : 'New Note'}>
+                        {currentNote && <NoteForm note={currentNote} setNote={setCurrentNote} onSave={handleSaveNote} onDelete={handleDeleteNote} />}
+                    </Modal>
+                </PageWrapper>
+            );
+        };
+        const TodoList = () => {
+            const [todos, setTodos] = useLocalStorage('todos', []);
+            const [newTodo, setNewTodo] = useState('');
+            const [filter, setFilter] = useState('all'); // 'all', 'active', 'completed'
+
+            const handleAddTodo = (e) => {
+                e.preventDefault();
+                if (newTodo.trim() === '') return;
+                setTodos([...todos, { id: Date.now(), text: newTodo, completed: false }]);
+                setNewTodo('');
+            };
+
+            const toggleTodo = (id) => {
+                setTodos(todos.map(todo =>
+                    todo.id === id ? { ...todo, completed: !todo.completed } : todo
+                ));
+            };
+
+            const deleteTodo = (id) => {
+                setTodos(todos.filter(todo => todo.id !== id));
+            };
+
+            const clearCompleted = () => {
+                setTodos(todos.filter(todo => !todo.completed));
+            };
+
+            const filteredTodos = useMemo(() => {
+                switch (filter) {
+                    case 'active':
+                        return todos.filter(t => !t.completed);
+                    case 'completed':
+                        return todos.filter(t => t.completed);
+                    default:
+                        return todos;
+                }
+            }, [todos, filter]);
+
+            const activeCount = useMemo(() => todos.filter(t => !t.completed).length, [todos]);
+
+            return (
+                <PageWrapper title="To-Do List">
+                    <Card className="max-w-xl mx-auto">
+                        <form onSubmit={handleAddTodo} className="flex space-x-2">
+                            <Input
+                                value={newTodo}
+                                onChange={(e) => setNewTodo(e.target.value)}
+                                placeholder="What needs to be done?"
+                            />
+                            <Button type="submit">Add</Button>
+                        </form>
+
+                        <div className="mt-4 space-y-2">
+                            {filteredTodos.map(todo => (
+                                <div key={todo.id} className="flex items-center bg-gray-100 dark:bg-gray-700 p-3 rounded-md">
+                                    <input
+                                        type="checkbox"
+                                        checked={todo.completed}
+                                        onChange={() => toggleTodo(todo.id)}
+                                        className="h-5 w-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span className={`ml-3 flex-grow ${todo.completed ? 'line-through text-gray-500' : ''}`}>
+                                        {todo.text}
+                                    </span>
+                                    <Button onClick={() => deleteTodo(todo.id)} variant="danger" className="!p-1 h-6 w-6 flex items-center justify-center text-xs">&times;</Button>
+                                </div>
+                            ))}
+                        </div>
+
+                        {todos.length > 0 && (
+                            <div className="mt-4 flex justify-between items-center text-sm text-gray-500 dark:text-gray-400">
+                                <span>{activeCount} item{activeCount !== 1 && 's'} left</span>
+                                <div className="flex space-x-2">
+                                    <Button onClick={() => setFilter('all')} variant={filter === 'all' ? 'primary' : 'secondary'} className="!px-2 !py-1 text-xs">All</Button>
+                                    <Button onClick={() => setFilter('active')} variant={filter === 'active' ? 'primary' : 'secondary'} className="!px-2 !py-1 text-xs">Active</Button>
+                                    <Button onClick={() => setFilter('completed')} variant={filter === 'completed' ? 'primary' : 'secondary'} className="!px-2 !py-1 text-xs">Completed</Button>
+                                </div>
+                                <Button onClick={clearCompleted} variant="secondary" className="!px-2 !py-1 text-xs">Clear Completed</Button>
+                            </div>
+                        )}
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const BMICalculator = () => {
+            const [height, setHeight] = useState('');
+            const [weight, setWeight] = useState('');
+            const [bmi, setBmi] = useState(null);
+            const [interpretation, setInterpretation] = useState('');
+
+            const calculateBmi = () => {
+                const h = parseFloat(height);
+                const w = parseFloat(weight);
+
+                if (h > 0 && w > 0) {
+                    const heightInMeters = h / 100;
+                    const bmiValue = w / (heightInMeters * heightInMeters);
+                    setBmi(bmiValue.toFixed(2));
+                    interpretBmi(bmiValue);
+                } else {
+                    setBmi(null);
+                    setInterpretation('');
+                }
+            };
+
+            const interpretBmi = (bmiValue) => {
+                if (bmiValue < 18.5) {
+                    setInterpretation('Underweight');
+                } else if (bmiValue >= 18.5 && bmiValue < 25) {
+                    setInterpretation('Normal weight');
+                } else if (bmiValue >= 25 && bmiValue < 30) {
+                    setInterpretation('Overweight');
+                } else {
+                    setInterpretation('Obese');
+                }
+            };
+
+            return (
+                <PageWrapper title="BMI Calculator">
+                    <Card className="max-w-md mx-auto">
+                        <div className="space-y-4">
+                            <div>
+                                <label htmlFor="weight" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Weight (kg)</label>
+                                <Input
+                                    id="weight"
+                                    type="number"
+                                    value={weight}
+                                    onChange={(e) => setWeight(e.target.value)}
+                                    placeholder="e.g., 70"
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="height" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Height (cm)</label>
+                                <Input
+                                    id="height"
+                                    type="number"
+                                    value={height}
+                                    onChange={(e) => setHeight(e.target.value)}
+                                    placeholder="e.g., 175"
+                                 />
+                            </div>
+                            <Button onClick={calculateBmi} className="w-full">Calculate BMI</Button>
+                        </div>
+
+                        {bmi && (
+                            <div className="mt-6 text-center">
+                                <h3 className="text-lg font-medium">Your BMI is:</h3>
+                                <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">{bmi}</p>
+                                <p className="text-xl mt-2">{interpretation}</p>
+                            </div>
+                        )}
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const ColorPicker = () => {
+            const [color, setColor] = useState('#3b82f6'); // Default to blue-600
+            const [palette, setPalette] = useLocalStorage('colorPalette', []);
+            const [copyNotification, setCopyNotification] = useState('');
+
+            const handleCopyToClipboard = (text) => {
+                navigator.clipboard.writeText(text).then(() => {
+                    setCopyNotification(text);
+                    setTimeout(() => setCopyNotification(''), 1500);
+                });
+            };
+
+            const addToPalette = () => {
+                if (!palette.includes(color)) {
+                    setPalette([color, ...palette]);
+                }
+            };
+
+            const removeFromPalette = (colorToRemove) => {
+                setPalette(palette.filter(c => c !== colorToRemove));
+            };
+
+            const hexToRgb = (hex) => {
+                const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+                return result ? `rgb(${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)})` : null;
+            };
+
+            const hexToHsl = (hex) => {
+                let r = 0, g = 0, b = 0;
+                if (hex.length == 4) {
+                    r = "0x" + hex[1] + hex[1]; g = "0x" + hex[2] + hex[2]; b = "0x" + hex[3] + hex[3];
+                } else if (hex.length == 7) {
+                    r = "0x" + hex[1] + hex[2]; g = "0x" + hex[3] + hex[4]; b = "0x" + hex[5] + hex[6];
+                }
+                r /= 255; g /= 255; b /= 255;
+                let cmin = Math.min(r,g,b), cmax = Math.max(r,g,b), delta = cmax - cmin, h = 0, s = 0, l = 0;
+                if (delta == 0) h = 0;
+                else if (cmax == r) h = ((g - b) / delta) % 6;
+                else if (cmax == g) h = (b - r) / delta + 2;
+                else h = (r - g) / delta + 4;
+                h = Math.round(h * 60);
+                if (h < 0) h += 360;
+                l = (cmax + cmin) / 2;
+                s = delta == 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+                s = +(s * 100).toFixed(1);
+                l = +(l * 100).toFixed(1);
+                return `hsl(${h}, ${s}%, ${l}%)`;
+            };
+
+            const rgbValue = hexToRgb(color);
+            const hslValue = hexToHsl(color);
+
+            return (
+                <PageWrapper title="Color Picker">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <Card>
+                            <h2 className="text-xl font-semibold mb-4">Pick a Color</h2>
+                            <div className="flex items-center space-x-4">
+                                <input
+                                    type="color"
+                                    value={color}
+                                    onChange={(e) => setColor(e.target.value)}
+                                    className="w-24 h-24 rounded-lg cursor-pointer"
+                                />
+                                <div className="flex-grow">
+                                    <div style={{ height: '96px', backgroundColor: color, borderRadius: '0.5rem' }}></div>
+                                </div>
+                            </div>
+                            <div className="space-y-2 mt-4">
+                                <div className="flex justify-between items-center bg-gray-100 dark:bg-gray-700 p-2 rounded-md">
+                                    <span>HEX</span>
+                                    <span className="font-mono cursor-pointer" onClick={() => handleCopyToClipboard(color)}>{color}</span>
+                                </div>
+                                <div className="flex justify-between items-center bg-gray-100 dark:bg-gray-700 p-2 rounded-md">
+                                    <span>RGB</span>
+                                    <span className="font-mono cursor-pointer" onClick={() => handleCopyToClipboard(rgbValue)}>{rgbValue}</span>
+                                </div>
+                                <div className="flex justify-between items-center bg-gray-100 dark:bg-gray-700 p-2 rounded-md">
+                                    <span>HSL</span>
+                                    <span className="font-mono cursor-pointer" onClick={() => handleCopyToClipboard(hslValue)}>{hslValue}</span>
+                                </div>
+                            </div>
+                            <Button onClick={addToPalette} className="w-full mt-4">Add to Palette</Button>
+                        </Card>
+                        <Card>
+                            <h2 className="text-xl font-semibold mb-4">Saved Palette</h2>
+                            {copyNotification && <div className="text-center mb-2 text-green-500">Copied {copyNotification}!</div>}
+                            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                                {palette.map(c => (
+                                    <div key={c} className="relative group">
+                                        <div
+                                            style={{ backgroundColor: c }}
+                                            className="w-full h-16 rounded-lg cursor-pointer border border-gray-300 dark:border-gray-600"
+                                            onClick={() => handleCopyToClipboard(c)}
+                                        ></div>
+                                        <button
+                                            onClick={() => removeFromPalette(c)}
+                                            className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full h-5 w-5 flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                        >&times;</button>
+                                    </div>
+                                ))}
+                            </div>
+                            {palette.length === 0 && <p className="text-gray-500 text-center py-5">Your saved colors will appear here.</p>}
+                        </Card>
+                    </div>
+                </PageWrapper>
+            );
+        };
+        const AgeCalculator = () => {
+            const [birthDate, setBirthDate] = useState('');
+            const [age, setAge] = useState(null);
+
+            const calculateAge = () => {
+                if (!birthDate) {
+                    setAge(null);
+                    return;
+                }
+
+                const today = new Date();
+                const birth = new Date(birthDate);
+
+                if (birth > today) {
+                    setAge({ error: "Birth date cannot be in the future." });
+                    return;
+                }
+
+                let years = today.getFullYear() - birth.getFullYear();
+                let months = today.getMonth() - birth.getMonth();
+                let days = today.getDate() - birth.getDate();
+
+                if (days < 0) {
+                    months--;
+                    const prevMonth = new Date(today.getFullYear(), today.getMonth(), 0);
+                    days += prevMonth.getDate();
+                }
+
+                if (months < 0) {
+                    years--;
+                    months += 12;
+                }
+
+                setAge({ years, months, days });
+            };
+
+            return (
+                <PageWrapper title="Age Calculator">
+                    <Card className="max-w-md mx-auto">
+                        <div className="space-y-4">
+                            <div>
+                                <label htmlFor="birthdate" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Your Date of Birth</label>
+                                <Input
+                                    id="birthdate"
+                                    type="date"
+                                    value={birthDate}
+                                    onChange={(e) => setBirthDate(e.target.value)}
+                                />
+                            </div>
+                            <Button onClick={calculateAge} className="w-full">Calculate Age</Button>
+                        </div>
+
+                        {age && (
+                            <div className="mt-6 text-center">
+                                {age.error ? (
+                                    <p className="text-red-500">{age.error}</p>
+                                ) : (
+                                    <div>
+                                        <h3 className="text-lg font-medium">You are:</h3>
+                                        <div className="flex justify-center items-end space-x-4 mt-2">
+                                            <div className="text-center">
+                                                <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">{age.years}</p>
+                                                <p className="text-sm">Years</p>
+                                            </div>
+                                            <div className="text-center">
+                                                <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">{age.months}</p>
+                                                <p className="text-sm">Months</p>
+                                            </div>
+                                            <div className="text-center">
+                                                <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">{age.days}</p>
+                                                <p className="text-sm">Days</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </Card>
+                </PageWrapper>
+            );
+        };
+        const NotFound = () => <PageWrapper title="404 - Not Found"><p>The page you are looking for does not exist.</p></PageWrapper>;
+
+        // ===== CORE LAYOUT COMPONENTS =====
+        const Navbar = () => {
+            const { theme, toggleTheme } = useContext(ThemeContext);
+            const { searchQuery, setSearchQuery } = useContext(SearchContext);
+            const location = useLocation();
+            const isHomePage = location.pathname === '/';
+
+            return (
+                <nav className="bg-white dark:bg-gray-800 shadow-md p-4 flex justify-between items-center sticky top-0 z-10">
+                    <Link to="/" className="text-xl font-bold text-gray-800 dark:text-white" onClick={() => setSearchQuery('')}>Dualite Alpha</Link>
+                    <div className="flex items-center space-x-4">
+                        {isHomePage && (
+                            <Input
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Search tools..."
+                                className="hidden md:block w-64"
+                            />
+                        )}
+                        <Button onClick={toggleTheme} variant="secondary" className="!p-2 h-10 w-10 flex items-center justify-center">
+                            {theme === 'light' ? '🌙' : '☀️'}
+                        </Button>
+                    </div>
+                </nav>
+            );
+        };
+
+        const Home = () => {
+            const { searchQuery } = useContext(SearchContext);
+            const filteredTools = useMemo(() => {
+                if (!searchQuery) return tools;
+                return tools.filter(tool =>
+                    tool.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    tool.description.toLowerCase().includes(searchQuery.toLowerCase())
+                );
+            }, [searchQuery]);
+
+            return (
+                <PageWrapper title="Utility Apps">
+                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {filteredTools.map(tool => (
+                            <Link to={tool.path} key={tool.id} className="block p-6 bg-white dark:bg-gray-800 rounded-lg shadow-md hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+                                <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">{tool.name}</h2>
+                                <p className="text-gray-600 dark:text-gray-400">{tool.description}</p>
+                            </Link>
+                        ))}
+                    </div>
+                    {filteredTools.length === 0 && (
+                        <p className="text-center text-gray-500 mt-8">No tools found for '{searchQuery}'</p>
+                    )}
+                </PageWrapper>
+            );
+        };
+
+        const AppLayout = () => {
+            return (
+                <>
+                    <Navbar />
+                    <main>
+                        <Outlet />
+                    </main>
+                </>
+            );
+        };
+
+        // ===== MAIN APP COMPONENT =====
+        const App = () => {
+            return (
+                <HashRouter>
+                    <Routes>
+                        <Route path="/" element={<AppLayout />}>
+                            <Route index element={<Home />} />
+                            <Route path="calculator" element={<Calculator />} />
+                            <Route path="unit-converter" element={<UnitConverter />} />
+                            <Route path="stopwatch-timer" element={<StopwatchTimer />} />
+                            <Route path="notes" element={<Notes />} />
+                            <Route path="todo-list" element={<TodoList />} />
+                            <Route path="bmi-calculator" element={<BMICalculator />} />
+                            <Route path="color-picker" element={<ColorPicker />} />
+                            <Route path="age-calculator" element={<AgeCalculator />} />
+                            <Route path="*" element={<NotFound />} />
+                        </Route>
+                    </Routes>
+                </HashRouter>
+            );
+        };
+
+        // ===== RENDER THE APP =====
+        const container = document.getElementById('root');
+        const root = ReactDOM.createRoot(container);
+        root.render(
+            <ThemeProvider>
+                <SearchProvider>
+                    <App />
+                </SearchProvider>
+            </ThemeProvider>
+        );
+    </script>
+</body>
+</html>
